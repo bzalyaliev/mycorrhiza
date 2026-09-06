@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: mycorrhiza
+  profiles:
+    default: proxy
+  main:
+    web-application-type: reactive
+    banner-mode: 'off'
+  codec:
+    # Входной JSON читается целиком, но имеет верхнюю границу размера.
+    # Streaming в этом срезе относится к ответу модели, не к загрузке prompt.
+    max-in-memory-size: 1MB
+  lifecycle:
+    timeout-per-shutdown-phase: 3s
+
+server:
+  address: 127.0.0.1
+  shutdown: graceful
+
+lab:
+  # Общий аварийный потолок logical requests (включая очередь), не per-backend limit.
+  max-concurrent-streams: 32
+  proxy:
+    backends:
+      - id: fake-a
+        base-url: http://127.0.0.1:18081
+        max-concurrent: 2
+        health-path: /lab/health
+      - id: fake-b
+        base-url: http://127.0.0.1:18082
+        max-concurrent: 2
+        health-path: /lab/health
+    # Стартовые значения для лаборатории, НЕ результат performance tuning.
+    queue-capacity: 8
+    queue-timeout: 500ms
+    max-attempts: 2
+    health-interval: 1s
+    health-timeout: 500ms
+    connect-timeout: 1s
+    event-timeout: 3s
+    total-timeout: 30s
+    max-event-bytes: 65536
+  fake:
+    prefill-delay: 250ms
+    chunk-delay: 80ms
+
+logging:
+  level:
+    dev.mycorrhiza: INFO
+    reactor.netty.http.server.HttpServerOperations: WARN

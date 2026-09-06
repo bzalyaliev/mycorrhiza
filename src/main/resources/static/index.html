@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Mycorrhiza — потоковый LLM-прокси</title>
+  <link rel="stylesheet" href="/ui/lab.css">
+  <script defer src="/ui/model.js"></script><script defer src="/ui/lab.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Mycorrhiza, главная"><span class="brand-mark">↗</span> MYCORRHIZA <span class="edition">/ 01</span></a>
+  <nav aria-label="Главная навигация"><a href="#live">Состояние</a><a href="#evidence">Измерения</a><a href="#method">Метод</a></nav>
+  <span class="tag">LOCAL · SYNTHETIC · LEAST-IN-FLIGHT</span>
+</header>
+<main id="main">
+  <section id="live" aria-labelledby="live-title">
+    <div class="section-head"><div><p class="eyebrow">01 / Лаборатория сейчас</p><h1 id="live-title">Видеть систему.<br><span class="muted">Проверять результат.</span></h1></div>
+      <div class="live-controls"><button id="refresh-live" type="button">Обновить состояние ↻</button><label class="check"><input id="auto-refresh" type="checkbox"> Автообновление / 2 с</label></div>
+    </div>
+    <div id="connection" class="notice" role="status" aria-live="polite">Подключаемся к локальной лаборатории…</div>
+    <div class="topology" aria-label="Путь запроса через прокси">
+      <div class="topology-node client"><span class="eyebrow">Вход</span><h2>Клиент</h2><p>JSON → поток SSE</p><span class="minor">POST /v1/chat/completions</span></div>
+      <div class="connector" aria-hidden="true">→</div>
+      <div class="topology-node proxy"><span class="eyebrow">least-in-flight / bounded queue</span><h2>Прокси <span id="proxy-health" class="status">—</span></h2><div class="inline-metric"><strong id="active">—</strong><span>активных / лимит <b id="stream-limit">—</b></span></div><p>Очередь <b id="queued">—</b> / <b id="queue-capacity">—</b> · ожидание <b id="queue-timeout">—</b></p></div>
+      <div class="connector" aria-hidden="true">→</div><div id="backends" class="backend-list"><p class="muted">Состояние backend ещё не получено.</p></div>
+    </div>
+    <div class="counter-strip"><div><span>Отказы пула¹</span><strong id="pool-rejected">—</strong></div><div><span>Истёкло ожидание</span><strong id="queue-expired">—</strong></div><div><span>Повторные попытки</span><strong id="retries">—</strong></div><div><span>Локально завершено²</span><strong id="local-completed">—</strong></div></div>
+    <p class="footnote">¹ Отдельно от истечения очереди; это не суммарный HTTP 429. ² Завершение publisher на сервере — не клиентский успех в SLO. Все счётчики накопительные, с запуска JVM. Снимки API не атомарны.</p>
+    <p class="footnote">Для чистых замеров оставь автообновление выключенным. UI не запускает нагрузку и не изменяет настройки.</p>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><div><p class="eyebrow">02 / Сохранённые измерения</p><h2 id="evidence-title" class="section-title">Не только быстрые.<br>Полностью выполненные.</h2></div><button id="refresh-runs" type="button">Перечитать results ↻</button></div>
+    <div id="catalog-status" class="notice" role="status" aria-live="polite">Читаем завершённые evidence packs…</div>
+    <div id="run-content" hidden>
+      <div class="run-toolbar"><label>Показать запуск<select id="run-select"></select></label><div><span id="validity" class="tag"></span><p id="run-context" class="minor"></p></div></div>
+      <div class="metric-grid"><div class="metric primary"><span>Полностью в SLO / G</span><strong id="metric-g">—</strong><small id="metric-goodput">—</small></div><div class="metric"><span>Успех от всех arrivals</span><strong id="metric-success">—</strong><small id="metric-denominator">—</small></div><div class="metric"><span>Completed TTFT p95</span><strong id="metric-ttft">—</strong><small id="metric-samples">—</small></div><div class="metric"><span>Отказы HTTP 429</span><strong id="metric-429">—</strong><small id="metric-completed">—</small></div></div>
+      <div class="results-bottom"><div><h3>Короткие и длинные — отдельно</h3><div class="table-scroll"><table><caption class="sr-only">Результаты выбранного запуска по классам</caption><thead><tr><th>Класс</th><th>Arrivals</th><th>Completed</th><th>G</th><th>G / arrivals</th></tr></thead><tbody id="class-rows"></tbody></table></div><p class="footnote">Long = длинный ответ fake (48 фрагментов), не длинный prompt реальной LLM. Маленькая выборка не доказывает fairness.</p></div><aside class="integrity"><h3>Проверяемый след</h3><p id="run-lag"></p><p class="minor">COMPLETE + SHA-256 summary, trace и raw совпали с manifest. Это целостность файлов, не независимая аттестация сервера.</p><div id="artifacts" class="artifact-links"></div><details><summary>Trace SHA-256</summary><code id="trace-hash"></code></details></aside></div>
+
+      <div class="comparison-head"><div><p class="eyebrow">Одна нагрузка / две настройки</p><h3>Сравнить выбранный запуск</h3></div><label>С запуском<select id="compare-select"></select></label></div>
+      <div id="comparison-status" class="notice" role="status"></div>
+      <div id="comparison-charts" hidden><div class="comparison-grid"><div><h4>G — полностью выполнено в SLO <span>больше лучше</span></h4><div id="g-bars"></div></div><div><h4>TTFT p95 завершённых, мс <span>подвыборка!</span></h4><div id="ttft-bars"></div></div></div><p id="comparison-insight" class="insight"></p><p class="footnote">Сопоставимость метаданных не равна причинному доказательству. Нужны reset, повторы, несколько seeds и одинаковый бюджет настройки. Исторический jar может отличаться от запущенного сейчас.</p></div>
+    </div>
+  </section>
+  <section id="method" class="next-step"><p class="eyebrow">03 / Метод развития</p><h2>Наблюдать → измерять → менять один механизм.</h2><p>Сначала фиксируем воспроизводимый baseline на локальных synthetic backend. Затем меняем одну политику, повторяем тот же trace и проверяем normal, stress и failure режимы. Утверждения о поведении настоящей модели требуют отдельной интеграционной проверки.</p></section>
+</main>
+<footer><span>MYCORRHIZA / LLM STREAM PROXY</span><span>read-only diagnostics · local evidence</span></footer>
+<noscript><p class="notice">Для live-данных и сравнения сохранённых измерений нужен JavaScript.</p></noscript>
+</body></html>

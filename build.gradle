@@ -1,0 +1,93 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.5.16'
+}
+
+group = 'dev.mycorrhiza'
+version = '0.1.0'
+
+java {
+    // Gradle компилирует и тестирует одним JDK, независимо от JDK в IDE.
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    // BOM фиксирует совместимые версии Spring, Reactor, Netty и тестовых библиотек.
+    // Отдельный dependency-management plugin для этого не нужен: platform — API Gradle.
+    implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.16')
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    // На Mac с Apple Silicon Netty нужен arm64 DNS resolver. Без него даже
+    // рабочий HTTP-клиент пишет пугающий UnsatisfiedLinkError и использует fallback.
+    // Версию берём из того же BOM; на других ОС эта native-библиотека не загружается.
+    runtimeOnly 'io.netty:netty-resolver-dns-native-macos::osx-aarch_64'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.named('test') {
+    useJUnitPlatform()
+    // Тесты с реальными HTTP-серверами запускаются последовательно, на случайных портах.
+    maxParallelForks = 1
+    testLogging { events 'passed', 'skipped', 'failed' }
+}
+
+springBoot { mainClass = 'dev.mycorrhiza.LabApplication' }
+tasks.named('bootJar') { archiveFileName = 'mycorrhiza.jar' }
+
+tasks.register('lab', Exec) {
+    group = 'application'
+    description = 'Build and run two synthetic LLM backends plus the proxy; Ctrl+C stops all owned processes.'
+    dependsOn 'bootJar'
+    commandLine 'bash', 'scripts/run-lab.sh'
+    // Используем тот же Java 21, которым собирали приложение.
+    environment 'LAB_JAVA', javaToolchains.launcherFor(java.toolchain).get().executablePath.asFile.absolutePath
+}
+
+tasks.register('client', JavaExec) {
+    group = 'application'
+    description = 'Print streamed content and timing; -PcancelAfter=3 disconnects early.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.mycorrhiza.client.StreamingClient'
+    args providers.gradleProperty('proxyUrl').getOrElse('http://127.0.0.1:18080'),
+            providers.gradleProperty('maxTokens').getOrElse('16'),
+            providers.gradleProperty('cancelAfter').getOrElse('0')
+}
+
+tasks.register('load', JavaExec) {
+    group = 'verification'
+    description = 'Open-loop local fake calibration; saves immutable trace, raw requests and summary under results/.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.mycorrhiza.load.LoadGenerator'
+    // Сгенерировать trace либо точно воспроизвести -PtraceFile=.../trace.json.
+    // Это отдельный JVM-клиент. Backend/proxy нужно предварительно поднять task lab.
+    args providers.gradleProperty('scenario').getOrElse('normal'),
+            providers.gradleProperty('seed').getOrElse('101'),
+            providers.gradleProperty('durationSeconds').getOrElse('12'),
+            providers.gradleProperty('baseRps').getOrElse('1'),
+            providers.gradleProperty('longFraction').getOrElse('0.25'),
+            providers.gradleProperty('split').getOrElse('training'),
+            providers.gradleProperty('proxyUrl').getOrElse('http://127.0.0.1:18080'),
+            providers.gradleProperty('loadgenMaxInFlight').getOrElse('128'),
+            providers.gradleProperty('maxDispatchLagMs').getOrElse('50'),
+            providers.gradleProperty('resultsDir').getOrElse('results'),
+            providers.gradleProperty('traceFile').getOrElse('')
+}
+
+tasks.named('wrapper') {
+    gradleVersion = '8.14.3'
+    distributionType = Wrapper.DistributionType.BIN
+}
+
+tasks.register('uiTest', Exec) {
+    group = 'verification'
+    description = 'Check dashboard logic with Node built-in tests (no npm dependencies).'
+    // Node нужен только для проверки JS, не для запуска или сборки Java-приложения.
+    // Отдельный task сохраняет возможность запускать обычный test на одном JDK.
+    commandLine 'node', '--test', 'scripts/ui.test.cjs'
+}
